@@ -2,6 +2,7 @@ const Patient = require("../models/Patient");
 const { normalize: normalizeRegistrationNumber, isValid: isValidRegistrationNumber } = require("../utils/registrationNumber");
 const { findConsent, denyAccess } = require("../middleware/auth");
 const { logAccess } = require("../utils/audit");
+const { isActive } = require("../utils/consentState");
 
 // ✅ GET PATIENT BY AADHAAR
 const getPatientById = async (req, res) => {
@@ -62,7 +63,7 @@ const lookupByRegistration = async (req, res) => {
 
     const patient = await Patient.findOne({ registrationNumber: number });
     const consent = patient ? await findConsent(patient.aadhaar_id, req.user.doctorRegId) : null;
-    if (!consent || consent.status !== "approved") return denyAccess(req, res, consent);
+    if (!isActive(consent)) return denyAccess(req, res, consent);
 
     try {
       await logAccess({ patientAadhaar: patient.aadhaar_id, doctorRegId: req.user.doctorRegId, action: "view_record" });

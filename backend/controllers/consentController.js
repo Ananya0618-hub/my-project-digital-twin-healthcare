@@ -5,6 +5,7 @@ const { getDoctorName } = require("../utils/doctors");
 const { normalize: normalizeRegistrationNumber, isValid: isValidRegistrationNumber } = require("../utils/registrationNumber");
 const { tooMany } = require("../utils/rateLimit");
 const limits = require("../config/limits");
+const { APPROVAL_DAYS, DEFAULT_APPROVAL_DAYS, isActive, effectiveStatus, expiryFrom } = require("../utils/consentState");
 
 // ---- doctor: ask a patient for access -------------------------------------
 exports.requestAccess = async (req, res) => {
@@ -33,7 +34,7 @@ exports.requestAccess = async (req, res) => {
     const doctorName = await getDoctorName(doctorRegId);
 
     const existing = await Consent.findOne({ patientAadhaar, doctorRegId });
-    if (existing && (existing.status === "approved" || existing.status === "pending")) {
+    if (existing && (existing.status === "pending" || isActive(existing))) {
       return res.json({ status: existing.status });
     }
 
@@ -42,13 +43,14 @@ exports.requestAccess = async (req, res) => {
       return res.status(429).json({ message: "You've sent a lot of access requests ❌ — wait a while before sending more" });
     }
 
-    // denied / revoked -> the doctor may ask again, which reopens it as pending
+    // denied / revoked / expired -> the doctor may ask again, which reopens it as pending
     const consent = existing || new Consent({ patientAadhaar, doctorRegId });
     consent.patientName = patient.name;
     consent.doctorName = doctorName;
     consent.status = "pending";
     consent.requestedAt = new Date();
     consent.respondedAt = null;
+    consent.expiresAt = null;
 
     try {
       await consent.save();
@@ -70,12 +72,14 @@ exports.myPatients = async (req, res) => {
     const rows = await Consent.find({ doctorRegId: req.user.doctorRegId, status: "approved" }).sort({ respondedAt: -1 });
     const out = [];
     for (const c of rows) {
+      if (!isActive(c)) continue; // expired approvals no longer count
       const patient = await Patient.findOne({ aadhaar_id: c.patientAadhaar });
       out.push({
         patientAadhaar: c.patientAadhaar,
         registrationNumber: patient ? patient.registrationNumber || null : null,
         patientName: c.patientName,
-        since: c.respondedAt
+        since: c.respondedAt,
+        expiresAt: c.expiresAt || null
       });
     }
     res.json(out);
@@ -93,9 +97,10 @@ exports.listMine = async (req, res) => {
       rows.map((c) => ({
         doctorRegId: c.doctorRegId,
         doctorName: c.doctorName,
-        status: c.status,
+        status: effectiveStatus(c),
         requestedAt: c.requestedAt,
-        respondedAt: c.respondedAt
+        respondedAt: c.respondedAt,
+        expiresAt: c.expiresAt || null
       }))
     );
   } catch (err) {
@@ -105,18 +110,25 @@ exports.listMine = async (req, res) => {
 };
 
 // ---- patient: approve / deny / revoke --------------------------------------
+// "renew" restarts the clock on an approval, including one that has just expired.
 const TRANSITIONS = {
   approve: { from: "pending", to: "approved" },
   deny: { from: "pending", to: "denied" },
-  revoke: { from: "approved", to: "revoked" }
+  revoke: { from: "approved", to: "revoked" },
+  renew: { from: "approved", to: "approved" }
 };
 
 exports.respond = async (req, res) => {
   try {
-    const { doctorRegId, decision } = req.body || {};
+    const { doctorRegId, decision, durationDays } = req.body || {};
     const rule = TRANSITIONS[decision];
     if (!doctorRegId || !rule) {
-      return res.status(400).json({ message: "doctorRegId and decision (approve/deny/revoke) are required ❌" });
+      return res.status(400).json({ message: "doctorRegId and decision (approve/deny/revoke/renew) are required ❌" });
+    }
+    const grants = decision === "approve" || decision === "renew";
+    const days = durationDays === undefined || durationDays === null ? DEFAULT_APPROVAL_DAYS : Number(durationDays);
+    if (grants && !APPROVAL_DAYS.includes(days)) {
+      return res.status(400).json({ message: `Access can be given for ${APPROVAL_DAYS.join(", ")} days ❌` });
     }
 
     // Scoped to the logged-in patient, so nobody can answer for someone else.
@@ -124,14 +136,15 @@ exports.respond = async (req, res) => {
     if (!consent) return res.status(404).json({ message: "No such access request ❌" });
 
     if (consent.status !== rule.from) {
-      return res.status(400).json({ message: `Can't ${decision} a request that is ${consent.status} ❌` });
+      return res.status(400).json({ message: `Can't ${decision} a request that is ${effectiveStatus(consent)} ❌` });
     }
 
     consent.status = rule.to;
     consent.respondedAt = new Date();
+    if (grants) consent.expiresAt = expiryFrom(days);
     await consent.save();
 
-    res.json({ doctorRegId, status: consent.status });
+    res.json({ doctorRegId, status: consent.status, expiresAt: consent.expiresAt || null });
   } catch (err) {
     console.error("❌ CONSENT RESPOND ERROR:", err);
     res.status(500).json({ message: err.message || "Server error ❌" });

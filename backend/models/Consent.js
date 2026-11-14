@@ -2,7 +2,8 @@ const mongoose = require("mongoose");
 
 // A doctor's access to one patient's record. Created as "pending" when the
 // doctor requests access; only the patient can move it to approved/denied/
-// revoked. Every doctor read/write of patient data checks for "approved".
+// revoked. Every doctor read/write of patient data needs an "approved" consent
+// that hasn't reached its expiresAt (see utils/consentState.js).
 const consentSchema = new mongoose.Schema(
   {
     patientAadhaar: { type: String, required: true },
@@ -15,7 +16,9 @@ const consentSchema = new mongoose.Schema(
       default: "pending"
     },
     requestedAt: { type: Date, default: Date.now },
-    respondedAt: { type: Date, default: null }
+    respondedAt: { type: Date, default: null },
+    // when an approval stops working (null = no end date, for approvals made before expiry existed)
+    expiresAt: { type: Date, default: null }
   },
   { timestamps: true }
 );

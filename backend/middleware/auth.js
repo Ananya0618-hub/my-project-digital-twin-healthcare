@@ -4,6 +4,7 @@ const Consent = require("../models/Consent");
 const { logAccess } = require("../utils/audit");
 const { tooMany } = require("../utils/rateLimit");
 const limits = require("../config/limits");
+const { isActive, effectiveStatus } = require("../utils/consentState");
 
 // Verifies the Bearer token and sets req.user:
 //   patient -> { role: "patient", aadhaar }
@@ -47,7 +48,7 @@ function denyAccess(req, res, consent) {
   }
   return res.status(403).json({
     code: "CONSENT_REQUIRED",
-    consentStatus: consent ? consent.status : "none",
+    consentStatus: effectiveStatus(consent),
     message: "This patient hasn't granted you access ❌"
   });
 }
@@ -68,7 +69,7 @@ const requirePatientAccess = (getAadhaar) => async (req, res, next) => {
     }
   } else {
     const consent = await findConsent(aadhaar, req.user.doctorRegId);
-    if (!consent || consent.status !== "approved") return denyAccess(req, res, consent);
+    if (!isActive(consent)) return denyAccess(req, res, consent);
   }
 
   req.targetAadhaar = aadhaar;

@@ -14,7 +14,13 @@ function tooMany(key, { windowMs, max }) {
   return false;
 }
 
+// Says whether `key` is already at its limit, without recording a hit (for "count failures only" limits).
+function isLimited(key, { windowMs, max }) {
+  const now = Date.now();
+  return (buckets.get(key) || []).filter((t) => now - t < windowMs).length >= max;
+}
+
 // for tests only
 const _reset = () => buckets.clear();
 
-module.exports = { tooMany, _reset };
+module.exports = { tooMany, isLimited, _reset };

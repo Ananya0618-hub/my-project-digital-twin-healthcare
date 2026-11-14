@@ -33,6 +33,7 @@ import {
   Loader2,
   CloudDownload,
   ShieldCheck,
+  ShieldAlert,
   History,
   Download,
   Lock,
@@ -41,7 +42,10 @@ import {
   X,
   TrendingUp,
   Upload,
-  Copy
+  Copy,
+  Bell,
+  Clock,
+  KeyRound
 } from "lucide-react";
 import "./App.css";
 
@@ -127,6 +131,121 @@ function RegistrationNumber({ value, showHint = true }) {
     </div>
   );
 }
+// Shows whether this person's identity was confirmed through DigiLocker (Aadhaar + name match).
+// It says "identity", deliberately: DigiLocker confirms who someone is, not a doctor's medical licence.
+function VerifiedBadge({ verified, at, onDark = false }) {
+  const cls = `verify-badge ${verified ? "is-verified" : "is-unverified"}${onDark ? " on-dark" : ""}`;
+  return verified ? (
+    <span className={cls} title={at ? `Verified on ${fmtDate(at)}` : undefined}>
+      <ShieldCheck size={14} />
+      Identity verified · DigiLocker
+    </span>
+  ) : (
+    <span className={cls}>
+      <ShieldAlert size={14} />
+      Identity not verified
+    </span>
+  );
+}
+
+// ===== Consent periods (must match backend/utils/consentState.js) =====
+const DAY_MS = 24 * 60 * 60 * 1000;
+const APPROVAL_OPTIONS = [7, 30, 90, 180, 365];
+const DEFAULT_APPROVAL_DAYS = 90;
+const EXPIRY_WARN_DAYS = 7;
+const durationLabel = (d) => (d === 365 ? "1 year" : d === 180 ? "6 months" : `${d} days`);
+const daysUntil = (d) => Math.ceil((new Date(d).getTime() - Date.now()) / DAY_MS);
+const endsInText = (n) => (n <= 1 ? "ends within a day" : `ends in ${n} days`);
+const expiringSoon = (expiresAt) => !!expiresAt && daysUntil(expiresAt) > 0 && daysUntil(expiresAt) <= EXPIRY_WARN_DAYS;
+
+function DurationSelect({ value, onChange, disabled }) {
+  return (
+    <select
+      className="input duration-select"
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      disabled={disabled}
+      aria-label="How long to give access"
+    >
+      {APPROVAL_OPTIONS.map((d) => (
+        <option key={d} value={d}>
+          {durationLabel(d)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// In-app notifications, worked out from data the app already loads (consents / my patients).
+// "Seen" is remembered per role in this browser, so the red count only shows what's new.
+function NotificationBell({ role, items, onOpen }) {
+  const storageKey = `hm-seen-notifications-${role}`;
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(storageKey) || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const unseen = items.filter((i) => !seen.includes(i.id)).length;
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) {
+      if (onOpen) onOpen();
+      const ids = items.map((i) => i.id);
+      setSeen(ids);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(ids));
+      } catch {
+        /* storage full or blocked: the count just won't be remembered */
+      }
+    }
+  };
+
+  return (
+    <div className="notif-wrap">
+      <button className="notif-bell" onClick={toggle} aria-label={`Notifications${unseen ? ` (${unseen} new)` : ""}`}>
+        <Bell size={18} />
+        {unseen > 0 && <span className="notif-count">{unseen}</span>}
+      </button>
+      {open && (
+        <>
+          <div className="notif-backdrop" onClick={() => setOpen(false)} />
+          <div className="notif-panel" role="dialog" aria-label="Notifications">
+            <p className="notif-title">Notifications</p>
+            {items.length === 0 ? (
+              <p className="notif-empty">You're all caught up</p>
+            ) : (
+              items.map((n) => (
+                <div className={`notif-item tone-${n.tone}`} key={n.id}>
+                  <div className="notif-text">
+                    <p>{n.text}</p>
+                    {n.sub && <span>{n.sub}</span>}
+                  </div>
+                  {n.action && (
+                    <button
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        setOpen(false);
+                        n.action.onClick();
+                      }}
+                    >
+                      {n.action.label}
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 const ACCESS_ACTIONS = {
   view_record: "viewed your record",
   add_treatment: "added a treatment",
@@ -573,6 +692,7 @@ function App() {
   const [docRegIdLogin, setDocRegIdLogin] = useState("");
   const [docPasswordLogin, setDocPasswordLogin] = useState("");
   const [doctor, setDoctor] = useState(null); // { doctorRegId, name, specialty }
+  const [doctorAccount, setDoctorAccount] = useState(null); // from /doctorauth/me (includes verification)
 
   const [docName, setDocName] = useState("");
   const [docRegId, setDocRegId] = useState("");
@@ -611,9 +731,11 @@ function App() {
   const [consents, setConsents] = useState([]);
   const [accessLog, setAccessLog] = useState([]);
   const [accessBusy, setAccessBusy] = useState(false);
+  const [approveDays, setApproveDays] = useState({}); // doctorRegId -> chosen access period
+  const daysFor = (doctorRegId) => approveDays[doctorRegId] || DEFAULT_APPROVAL_DAYS;
 
   // ===== Doctor: access requests + recording for a patient =====
-  const [doctorTab, setDoctorTab] = useState("search"); // "search" | "mine"
+  const [doctorTab, setDoctorTab] = useState("search"); // "search" | "mine" | "account"
   const [consentNeeded, setConsentNeeded] = useState(null); // { aadhaar, status }
   const [myPatients, setMyPatients] = useState([]);
   const [docHospital, setDocHospital] = useState("");
@@ -842,6 +964,13 @@ function App() {
       .catch(() => setAccessLog([]));
   }, []);
 
+  const loadDoctorAccount = useCallback(() => {
+    authFetch(`${API}/doctorauth/me`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setDoctorAccount(data))
+      .catch(() => setDoctorAccount(null));
+  }, []);
+
   const loadMyPatients = useCallback(() => {
     authFetch(`${API}/consent/doctor/patients`)
       .then((res) => (res.ok ? res.json() : []))
@@ -870,8 +999,9 @@ function App() {
     if (view === "doctorApp") {
       loadHospitals();
       loadMyPatients();
+      loadDoctorAccount();
     }
-  }, [view, loadHospitals, loadMyPatients]);
+  }, [view, loadHospitals, loadMyPatients, loadDoctorAccount]);
 
   // LOGIN
   const loginUser = async () => {
@@ -879,14 +1009,17 @@ function App() {
       const res = await fetch(`${API}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ aadhaar, password })
+        // "aadhaar" holds whatever was typed: a 12-digit Aadhaar or a registration number (HM-…)
+        body: JSON.stringify({ identifier: aadhaar.trim(), password })
       });
 
       const data = await res.json();
 
-      if (res.ok) {
+      if (res.ok && data.aadhaar) {
         localStorage.setItem("token", data.token || "");
-        localStorage.setItem("user", JSON.stringify({ aadhaar: data.aadhaar || aadhaar }));
+        localStorage.setItem("user", JSON.stringify({ aadhaar: data.aadhaar }));
+        setAadhaar(data.aadhaar); // the rest of the app works off the Aadhaar, whichever was typed
+        setPassword("");
         setView("app");
       } else {
         alert(data.message || "Login failed ❌");
@@ -1054,10 +1187,11 @@ function App() {
   const respondConsent = async (doctorRegId, decision) => {
     setAccessBusy(true);
     try {
+      const grants = decision === "approve" || decision === "renew";
       const res = await authFetch(`${API}/consent/respond`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ doctorRegId, decision })
+        body: JSON.stringify({ doctorRegId, decision, ...(grants ? { durationDays: daysFor(doctorRegId) } : {}) })
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -1241,6 +1375,7 @@ function App() {
     setDocSummary(null);
     setConsentNeeded(null);
     setMyPatients([]);
+    setDoctorAccount(null);
     setDoctorTab("search");
     setView("login");
   };
@@ -1444,7 +1579,8 @@ function App() {
   };
 
   const logout = () => {
-    localStorage.clear();
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
     setAadhaar("");
     setPassword("");
     setProfile(null);
@@ -1524,6 +1660,63 @@ function App() {
 
   const initial = (profile?.name || aadhaar || "?").trim().charAt(0).toUpperCase();
 
+  // ===== Notifications =====
+  const patientNotifications = [];
+  for (const c of consents) {
+    const who = drName(c.doctorName) || c.doctorRegId;
+    const review = { label: "Review", onClick: () => setActiveTab("access") };
+    if (c.status === "pending") {
+      patientNotifications.push({
+        id: `pending:${c.doctorRegId}:${c.requestedAt}`,
+        tone: "info",
+        text: `${who} is asking to see your records`,
+        sub: `Requested ${fmtDate(c.requestedAt)}`,
+        action: review
+      });
+    } else if (c.status === "approved" && expiringSoon(c.expiresAt)) {
+      patientNotifications.push({
+        id: `expiring:${c.doctorRegId}:${c.expiresAt}`,
+        tone: "warn",
+        text: `${who}'s access ${endsInText(daysUntil(c.expiresAt))}`,
+        sub: `On ${fmtDate(c.expiresAt)} — renew it if they still need it`,
+        action: review
+      });
+    } else if (c.status === "expired" && c.expiresAt && daysUntil(c.expiresAt) > -14) {
+      patientNotifications.push({
+        id: `expired:${c.doctorRegId}:${c.expiresAt}`,
+        tone: "muted",
+        text: `${who}'s access has ended`,
+        sub: `Expired ${fmtDate(c.expiresAt)}`,
+        action: review
+      });
+    }
+  }
+
+  const doctorNotifications = [];
+  for (const p of myPatients) {
+    const who = p.patientName || "A patient";
+    const ref = p.registrationNumber || `••••${String(p.patientAadhaar).slice(-4)}`;
+    const open = { label: "Open", onClick: () => { setDoctorTab("search"); openPatient(p.registrationNumber || p.patientAadhaar); } };
+    if (p.since && Date.now() - new Date(p.since).getTime() < 3 * DAY_MS) {
+      doctorNotifications.push({
+        id: `granted:${ref}:${p.since}`,
+        tone: "info",
+        text: `${who} approved your access`,
+        sub: p.expiresAt ? `Until ${fmtDate(p.expiresAt)}` : fmtDate(p.since),
+        action: open
+      });
+    }
+    if (expiringSoon(p.expiresAt)) {
+      doctorNotifications.push({
+        id: `expiring:${ref}:${p.expiresAt}`,
+        tone: "warn",
+        text: `Your access to ${who} ${endsInText(daysUntil(p.expiresAt))}`,
+        sub: `On ${fmtDate(p.expiresAt)}`,
+        action: open
+      });
+    }
+  }
+
   // ================= LOGIN VIEW =================
   if (view === "login") {
     return (
@@ -1537,12 +1730,15 @@ function App() {
             <p className="auth-subtitle">Sign in to your account</p>
           </div>
 
-          <label className="field-label">Aadhaar Number</label>
+          <label className="field-label">Aadhaar or Registration Number</label>
           <input
             className="input"
-            placeholder="12-digit Aadhaar"
+            placeholder="12-digit Aadhaar or HM-xxxx-xxxx-xxxx"
+            autoCapitalize="characters"
+            autoComplete="username"
             value={aadhaar}
             onChange={e => setAadhaar(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && loginUser()}
           />
 
           <label className="field-label">Password</label>
@@ -1552,6 +1748,7 @@ function App() {
             placeholder="Enter your password"
             value={password}
             onChange={e => setPassword(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && loginUser()}
           />
 
           <button className="btn btn-primary" style={{ marginTop: 22 }} onClick={loginUser}>
@@ -1864,6 +2061,10 @@ function App() {
             <UserCheck size={17} />
             My Patients
           </div>
+          <div className={`nav-item ${doctorTab === "account" ? "active" : ""}`} onClick={() => { setDoctorTab("account"); loadDoctorAccount(); }}>
+            <KeyRound size={17} />
+            My Account
+          </div>
 
           <div className="sidebar-spacer" />
 
@@ -1879,6 +2080,111 @@ function App() {
 
         <div className="main">
           <HospitalOptions hospitals={hospitals} />
+
+          <div className="main-topbar">
+            <NotificationBell role="doctor" items={doctorNotifications} onOpen={loadMyPatients} />
+          </div>
+
+          {/* MY ACCOUNT */}
+          {doctorTab === "account" && (
+            <>
+              <div className="card hero-card">
+                <div className="hero-top">
+                  <div className="avatar-circle">{(doctorAccount?.name || doctor?.name || "?").charAt(0).toUpperCase()}</div>
+                  <div>
+                    <p className="hero-welcome">{doctorAccount?.specialty || "Doctor"}</p>
+                    <h2 className="hero-name">{drName(doctorAccount?.name || doctor?.name)}</h2>
+                    {doctorAccount && (
+                      <VerifiedBadge verified={doctorAccount.digilockerVerified} at={doctorAccount.digilockerVerifiedAt} onDark />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {doctorAccount ? (
+                <>
+                  <div className="card">
+                    <h3 className="card-heading">
+                      <Lock size={17} color="var(--blue-600)" />
+                      Account
+                    </h3>
+                    <div className="detail-row">
+                      <ClipboardList size={16} className="detail-icon" />
+                      <div>
+                        <p className="detail-label">Doctor Registration ID</p>
+                        <p className="detail-value regno-mono">{doctorAccount.doctorRegId}</p>
+                      </div>
+                    </div>
+                    {doctorAccount.aadhaarLast4 && (
+                      <div className="detail-row">
+                        <Lock size={16} className="detail-icon" />
+                        <div>
+                          <p className="detail-label">Aadhaar</p>
+                          <p className="detail-value">•••• •••• {doctorAccount.aadhaarLast4}</p>
+                        </div>
+                      </div>
+                    )}
+                    <div className="detail-row">
+                      <ShieldCheck size={16} className="detail-icon" />
+                      <div>
+                        <p className="detail-label">Identity Verification</p>
+                        <p className="detail-value">
+                          {doctorAccount.digilockerVerified
+                            ? `Verified via DigiLocker${doctorAccount.digilockerVerifiedAt ? ` on ${fmtDate(doctorAccount.digilockerVerifiedAt)}` : ""}`
+                            : "Not verified"}
+                        </p>
+                      </div>
+                    </div>
+                    {doctorAccount.createdAt && (
+                      <div className="detail-row">
+                        <Calendar size={16} className="detail-icon" />
+                        <div>
+                          <p className="detail-label">Member Since</p>
+                          <p className="detail-value">{fmtDate(doctorAccount.createdAt)}</p>
+                        </div>
+                      </div>
+                    )}
+                    <p className="account-note">
+                      Identity verification confirms who you are through DigiLocker (Aadhaar). Your medical
+                      registration ID is self-declared and is not yet checked against the medical council register.
+                    </p>
+                  </div>
+
+                  <div className="card">
+                    <h3 className="card-heading">
+                      <Stethoscope size={17} color="var(--blue-600)" />
+                      Professional Details
+                    </h3>
+                    <div className="detail-row">
+                      <Stethoscope size={16} className="detail-icon" />
+                      <div>
+                        <p className="detail-label">Specialty</p>
+                        <p className="detail-value">{doctorAccount.specialty || "—"}</p>
+                      </div>
+                    </div>
+                    <div className="detail-row">
+                      <Phone size={16} className="detail-icon" />
+                      <div>
+                        <p className="detail-label">Phone</p>
+                        <p className="detail-value">{doctorAccount.phone || "—"}</p>
+                      </div>
+                    </div>
+                    <div className="detail-row">
+                      <Mail size={16} className="detail-icon" />
+                      <div>
+                        <p className="detail-label">Email</p>
+                        <p className="detail-value">{doctorAccount.email || "—"}</p>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="card">
+                  <div className="empty-state">Loading your account…</div>
+                </div>
+              )}
+            </>
+          )}
 
           {/* MY PATIENTS */}
           {doctorTab === "mine" && (
@@ -1900,7 +2206,14 @@ function App() {
                       <p className="treatment-diagnosis">{p.patientName || "Patient"}</p>
                       <p className="treatment-medication">
                         {p.registrationNumber || `Aadhaar ••••${p.patientAadhaar.slice(-4)}`} · access since {fmtDate(p.since)}
+                        {p.expiresAt ? ` · until ${fmtDate(p.expiresAt)}` : ""}
                       </p>
+                      {expiringSoon(p.expiresAt) && (
+                        <span className="expiry-pill">
+                          <Clock size={12} />
+                          Access {endsInText(daysUntil(p.expiresAt))}
+                        </span>
+                      )}
                     </div>
                     <button className="btn btn-primary btn-sm" onClick={() => openPatient(p.registrationNumber || p.patientAadhaar)}>
                       Open
@@ -1958,6 +2271,8 @@ function App() {
                           ? "This patient denied your earlier request. "
                           : consentNeeded.status === "revoked"
                           ? "This patient has withdrawn your access. "
+                          : consentNeeded.status === "expired"
+                          ? "Your access to this patient's record has expired. "
                           : "You don't have access to this patient's record yet. "}
                         Send a request — they'll see it in their Access &amp; Privacy tab and can approve or deny it.
                       </p>
@@ -1981,6 +2296,9 @@ function App() {
                         <p className="detail-label" style={{ margin: 0 }}>Patient</p>
                         <h2 style={{ margin: "2px 0 0", fontSize: 20 }}>{foundPatient.name}</h2>
                         {foundPatient.registrationNumber && <p className="regno-inline">{foundPatient.registrationNumber}</p>}
+                        <div style={{ marginTop: 6 }}>
+                          <VerifiedBadge verified={foundPatient.digilockerVerified} at={foundPatient.digilockerVerifiedAt} />
+                        </div>
                       </div>
                       <button
                         className="btn btn-outline btn-sm"
@@ -2208,6 +2526,10 @@ function App() {
       <div className="main">
         <HospitalOptions hospitals={hospitals} />
 
+        <div className="main-topbar">
+          <NotificationBell role="patient" items={patientNotifications} onOpen={loadConsents} />
+        </div>
+
         {/* DASHBOARD */}
         {activeTab === "dashboard" && (
           <>
@@ -2217,6 +2539,9 @@ function App() {
                 <div>
                   <p className="hero-welcome">Welcome back</p>
                   <h2 className="hero-name">{profile?.name || aadhaar}</h2>
+                  {profile && (
+                    <VerifiedBadge verified={profile.digilockerVerified} at={profile.digilockerVerifiedAt} onDark />
+                  )}
                 </div>
               </div>
               {profile?.registrationNumber && <RegistrationNumber value={profile.registrationNumber} />}
@@ -2263,10 +2588,56 @@ function App() {
               </div>
             )}
 
+            {profile && (
+              <div className="card">
+                <h3 className="card-heading">
+                  <Lock size={17} color="var(--blue-600)" />
+                  Account
+                </h3>
+
+                {profile.registrationNumber && (
+                  <div className="detail-row">
+                    <ClipboardList size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Registration Number</p>
+                      <p className="detail-value regno-mono">{profile.registrationNumber}</p>
+                    </div>
+                  </div>
+                )}
+                <div className="detail-row">
+                  <Lock size={16} className="detail-icon" />
+                  <div>
+                    <p className="detail-label">Aadhaar</p>
+                    <p className="detail-value">•••• •••• {String(profile.aadhaar_id || aadhaar || "").slice(-4)}</p>
+                  </div>
+                </div>
+                <div className="detail-row">
+                  <ShieldCheck size={16} className="detail-icon" />
+                  <div>
+                    <p className="detail-label">Identity Verification</p>
+                    <p className="detail-value">
+                      {profile.digilockerVerified
+                        ? `Verified via DigiLocker${profile.digilockerVerifiedAt ? ` on ${fmtDate(profile.digilockerVerifiedAt)}` : ""}`
+                        : "Not verified"}
+                    </p>
+                  </div>
+                </div>
+                {profile.createdAt && (
+                  <div className="detail-row">
+                    <Calendar size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Member Since</p>
+                      <p className="detail-value">{fmtDate(profile.createdAt)}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {profile && (profile.mobile || profile.email || profile.address || profile.dob) && (
               <div className="card">
                 <h3 className="card-heading">
-                  <ClipboardList size={17} color="var(--blue-600)" />
+                  <UserCheck size={17} color="var(--blue-600)" />
                   Personal Details
                 </h3>
 
@@ -2585,8 +2956,8 @@ function App() {
                 Doctor Access
               </h3>
               <p style={{ color: "var(--ink-500)", fontSize: 13.5, marginTop: -6, marginBottom: 18 }}>
-                A doctor can only see your records after you approve them, and you can take that
-                access back at any time.
+                A doctor can only see your records after you approve them. You choose how long the access
+                lasts; it ends by itself after that, and you can take it back at any time.
               </p>
 
               {consents.length === 0 ? (
@@ -2598,11 +2969,24 @@ function App() {
                       <p className="treatment-diagnosis">{drName(c.doctorName) || c.doctorRegId}</p>
                       <p className="treatment-medication">
                         ID {c.doctorRegId} · requested {fmtDate(c.requestedAt)}
+                        {c.status === "approved" && (c.expiresAt ? ` · access until ${fmtDate(c.expiresAt)}` : " · no end date")}
+                        {c.status === "expired" && c.expiresAt ? ` · expired ${fmtDate(c.expiresAt)}` : ""}
                       </p>
+                      {c.status === "approved" && expiringSoon(c.expiresAt) && (
+                        <span className="expiry-pill">
+                          <Clock size={12} />
+                          Access {endsInText(daysUntil(c.expiresAt))}
+                        </span>
+                      )}
                     </div>
 
                     {c.status === "pending" ? (
                       <div className="consent-actions">
+                        <DurationSelect
+                          value={daysFor(c.doctorRegId)}
+                          onChange={(d) => setApproveDays((m) => ({ ...m, [c.doctorRegId]: d }))}
+                          disabled={accessBusy}
+                        />
                         <button className="btn btn-primary btn-sm" disabled={accessBusy} onClick={() => respondConsent(c.doctorRegId, "approve")}>
                           <Check size={14} />
                           Approve
@@ -2615,8 +2999,32 @@ function App() {
                     ) : c.status === "approved" ? (
                       <div className="consent-actions">
                         <span className="status-badge status-approved">Approved</span>
+                        {expiringSoon(c.expiresAt) && (
+                          <>
+                            <DurationSelect
+                              value={daysFor(c.doctorRegId)}
+                              onChange={(d) => setApproveDays((m) => ({ ...m, [c.doctorRegId]: d }))}
+                              disabled={accessBusy}
+                            />
+                            <button className="btn btn-outline btn-sm" disabled={accessBusy} onClick={() => respondConsent(c.doctorRegId, "renew")}>
+                              Renew
+                            </button>
+                          </>
+                        )}
                         <button className="btn-danger-outline btn" disabled={accessBusy} onClick={() => respondConsent(c.doctorRegId, "revoke")}>
                           Revoke
+                        </button>
+                      </div>
+                    ) : c.status === "expired" ? (
+                      <div className="consent-actions">
+                        <span className="status-badge status-expired">Expired</span>
+                        <DurationSelect
+                          value={daysFor(c.doctorRegId)}
+                          onChange={(d) => setApproveDays((m) => ({ ...m, [c.doctorRegId]: d }))}
+                          disabled={accessBusy}
+                        />
+                        <button className="btn btn-outline btn-sm" disabled={accessBusy} onClick={() => respondConsent(c.doctorRegId, "renew")}>
+                          Renew
                         </button>
                       </div>
                     ) : (
