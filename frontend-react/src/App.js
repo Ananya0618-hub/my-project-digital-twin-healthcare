@@ -2488,7 +2488,8 @@ function App() {
     { id: "add", label: "Add Treatment", icon: PlusCircle },
     { id: "ai", label: "AI Summary", icon: Sparkles },
     { id: "fhir", label: "FHIR Import", icon: CloudDownload },
-    { id: "access", label: "Access & Privacy", icon: Lock }
+    { id: "access", label: "Access & Privacy", icon: Lock },
+    { id: "account", label: "My Account", icon: KeyRound }
   ];
 
   return (
@@ -2588,97 +2589,6 @@ function App() {
               </div>
             )}
 
-            {profile && (
-              <div className="card">
-                <h3 className="card-heading">
-                  <Lock size={17} color="var(--blue-600)" />
-                  Account
-                </h3>
-
-                {profile.registrationNumber && (
-                  <div className="detail-row">
-                    <ClipboardList size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Registration Number</p>
-                      <p className="detail-value regno-mono">{profile.registrationNumber}</p>
-                    </div>
-                  </div>
-                )}
-                <div className="detail-row">
-                  <Lock size={16} className="detail-icon" />
-                  <div>
-                    <p className="detail-label">Aadhaar</p>
-                    <p className="detail-value">•••• •••• {String(profile.aadhaar_id || aadhaar || "").slice(-4)}</p>
-                  </div>
-                </div>
-                <div className="detail-row">
-                  <ShieldCheck size={16} className="detail-icon" />
-                  <div>
-                    <p className="detail-label">Identity Verification</p>
-                    <p className="detail-value">
-                      {profile.digilockerVerified
-                        ? `Verified via DigiLocker${profile.digilockerVerifiedAt ? ` on ${fmtDate(profile.digilockerVerifiedAt)}` : ""}`
-                        : "Not verified"}
-                    </p>
-                  </div>
-                </div>
-                {profile.createdAt && (
-                  <div className="detail-row">
-                    <Calendar size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Member Since</p>
-                      <p className="detail-value">{fmtDate(profile.createdAt)}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {profile && (profile.mobile || profile.email || profile.address || profile.dob) && (
-              <div className="card">
-                <h3 className="card-heading">
-                  <UserCheck size={17} color="var(--blue-600)" />
-                  Personal Details
-                </h3>
-
-                {profile.dob && (
-                  <div className="detail-row">
-                    <Calendar size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Date of Birth</p>
-                      <p className="detail-value">{profile.dob}</p>
-                    </div>
-                  </div>
-                )}
-                {profile.mobile && (
-                  <div className="detail-row">
-                    <Phone size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Mobile</p>
-                      <p className="detail-value">{profile.mobile}</p>
-                    </div>
-                  </div>
-                )}
-                {profile.email && (
-                  <div className="detail-row">
-                    <Mail size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Email</p>
-                      <p className="detail-value">{profile.email}</p>
-                    </div>
-                  </div>
-                )}
-                {profile.address && (
-                  <div className="detail-row">
-                    <MapPin size={16} className="detail-icon" />
-                    <div>
-                      <p className="detail-label">Address</p>
-                      <p className="detail-value">{profile.address}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </>
         )}
 
@@ -2945,6 +2855,108 @@ function App() {
               </div>
             )}
           </div>
+        )}
+
+        {/* MY ACCOUNT */}
+        {activeTab === "account" && (
+          <>
+            {!profile && (
+              <div className="card">
+                <div className="empty-state">Loading your account…</div>
+              </div>
+            )}
+            {profile && (
+              <div className="card">
+                <h3 className="card-heading">
+                  <Lock size={17} color="var(--blue-600)" />
+                  Account
+                </h3>
+
+                {profile.registrationNumber && (
+                  <div className="detail-row">
+                    <ClipboardList size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Registration Number</p>
+                      <p className="detail-value regno-mono">{profile.registrationNumber}</p>
+                    </div>
+                  </div>
+                )}
+                <div className="detail-row">
+                  <Lock size={16} className="detail-icon" />
+                  <div>
+                    <p className="detail-label">Aadhaar</p>
+                    <p className="detail-value">•••• •••• {String(profile.aadhaar_id || aadhaar || "").slice(-4)}</p>
+                  </div>
+                </div>
+                <div className="detail-row">
+                  <ShieldCheck size={16} className="detail-icon" />
+                  <div>
+                    <p className="detail-label">Identity Verification</p>
+                    <p className="detail-value">
+                      {profile.digilockerVerified
+                        ? `Verified via DigiLocker${profile.digilockerVerifiedAt ? ` on ${fmtDate(profile.digilockerVerifiedAt)}` : ""}`
+                        : "Not verified"}
+                    </p>
+                  </div>
+                </div>
+                {profile.createdAt && (
+                  <div className="detail-row">
+                    <Calendar size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Member Since</p>
+                      <p className="detail-value">{fmtDate(profile.createdAt)}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {profile && (profile.mobile || profile.email || profile.address || profile.dob) && (
+              <div className="card">
+                <h3 className="card-heading">
+                  <UserCheck size={17} color="var(--blue-600)" />
+                  Personal Details
+                </h3>
+
+                {profile.dob && (
+                  <div className="detail-row">
+                    <Calendar size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Date of Birth</p>
+                      <p className="detail-value">{profile.dob}</p>
+                    </div>
+                  </div>
+                )}
+                {profile.mobile && (
+                  <div className="detail-row">
+                    <Phone size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Mobile</p>
+                      <p className="detail-value">{profile.mobile}</p>
+                    </div>
+                  </div>
+                )}
+                {profile.email && (
+                  <div className="detail-row">
+                    <Mail size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Email</p>
+                      <p className="detail-value">{profile.email}</p>
+                    </div>
+                  </div>
+                )}
+                {profile.address && (
+                  <div className="detail-row">
+                    <MapPin size={16} className="detail-icon" />
+                    <div>
+                      <p className="detail-label">Address</p>
+                      <p className="detail-value">{profile.address}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {/* ACCESS & PRIVACY */}
