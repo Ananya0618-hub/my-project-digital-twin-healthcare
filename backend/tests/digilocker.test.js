@@ -3,6 +3,7 @@ const assert = require("node:assert");
 
 process.env.SANDBOX_API_KEY = "key_test_abc";
 process.env.SANDBOX_API_SECRET = "secret_xyz";
+process.env.DIGILOCKER_STATUS_WAIT_MS = "5"; // the real wait between status checks is 1.5 s
 
 // capture everything the server logs, so we can prove no personal data is ever written to it
 const logged = [];
@@ -241,6 +242,36 @@ test("consent not completed: nothing is downloaded and nothing is paid for", asy
     assert.strictEqual(sandboxCalls("/documents/aadhaar"), 0, `${status}: no document fetch`);
     assert.ok(!isVerified("555566667391"));
   }
+});
+
+test("coming back before Sandbox has finished: the status is checked again, then verification completes", async () => {
+  await initiate(claim());
+  let checks = 0;
+  Object.defineProperty(statuses, lastSession, { configurable: true, enumerable: true, get: () => (++checks >= 3 ? "succeeded" : "created") });
+  assert.strictEqual(where(await comeBack(lastSession)), "/?digilocker=success");
+  assert.strictEqual(sandboxCalls("/status"), 3);
+  assert.strictEqual(sandboxCalls("/documents/aadhaar"), 1);
+  assert.ok(isVerified("555566667391"));
+  assert.ok(logged.some((l) => /status "succeeded" after 3 check/.test(l)), "the status and the number of checks are logged");
+  assertNoPersonalDataLogged();
+});
+
+test("a final 'failed' or 'expired' answer is not re-checked, and a session stuck in progress gives up after a few checks", async () => {
+  for (const status of ["failed", "expired"]) {
+    calls.length = 0;
+    _reset();
+    await initiate(claim());
+    statuses[lastSession] = status;
+    assert.strictEqual(where(await comeBack(lastSession)), "/?digilocker=failed");
+    assert.strictEqual(sandboxCalls("/status"), 1, status);
+  }
+  calls.length = 0;
+  _reset();
+  await initiate(claim());
+  statuses[lastSession] = "created";
+  assert.strictEqual(where(await comeBack(lastSession)), "/?digilocker=failed");
+  assert.strictEqual(sandboxCalls("/status"), 6);
+  assert.strictEqual(sandboxCalls("/documents/aadhaar"), 0);
 });
 
 test("when Sandbox's wallet is out of credits the user is told it's unavailable, and nothing is verified", async () => {

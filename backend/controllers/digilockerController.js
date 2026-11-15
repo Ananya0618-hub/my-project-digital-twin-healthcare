@@ -203,6 +203,39 @@ async function fetchAadhaarDocument(sessionId, token) {
   return { ok: true, document: parsed };
 }
 
+// ================= SESSION STATUS =================
+// The browser can arrive back a moment before Sandbox has finished collecting the documents from DigiLocker,
+// so a session that is still in progress is checked again a few times before it is treated as not completed.
+// Only these words are final; anything else (created, pending, a missing status) means "not yet".
+const FINAL_STATUSES = new Set(["succeeded", "failed", "expired", "cancelled", "canceled", "rejected"]);
+const STATUS_CHECKS = 6;
+const statusWaitMs = () => Number(process.env.DIGILOCKER_STATUS_WAIT_MS) || 1500;
+
+async function readStatus(sessionId, token) {
+  try {
+    const statusRes = await fetch(`${SANDBOX_BASE}/kyc/digilocker/sessions/${sessionId}/status`, {
+      headers: sandboxHeaders(token),
+      signal: AbortSignal.timeout(15000)
+    });
+    const status = ((await statusRes.json().catch(() => ({}))).data || {}).status;
+    return typeof status === "string" ? status.toLowerCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+async function waitForFinalStatus(sessionId, token) {
+  let status = "";
+  let checks = 0;
+  while (checks < STATUS_CHECKS) {
+    status = await readStatus(sessionId, token);
+    checks++;
+    if (FINAL_STATUSES.has(status) || checks === STATUS_CHECKS) break;
+    await new Promise((resolve) => setTimeout(resolve, statusWaitMs()));
+  }
+  return { status, checks };
+}
+
 // ================= STEP 3: HANDLE THE REDIRECT BACK FROM DIGILOCKER =================
 // ?digilocker=  success | failed (consent not completed) | mismatch&reason=aadhaar,dob,name |
 //               unavailable (the service can't run right now) | error
@@ -225,11 +258,9 @@ exports.handleCallback = async (req, res) => {
     sessionToInfo.delete(sessionId);
 
     const token = await getAccessToken();
-    const statusRes = await fetch(`${SANDBOX_BASE}/kyc/digilocker/sessions/${sessionId}/status`, {
-      headers: sandboxHeaders(token),
-      signal: AbortSignal.timeout(15000)
-    });
-    const status = ((await statusRes.json().catch(() => ({}))).data || {}).status;
+    const { status, checks } = await waitForFinalStatus(sessionId, token);
+    // the status word is Sandbox's, not personal data: logging it shows why a verification didn't complete
+    console.log(`🪪 DIGILOCKER: session status "${status || "none"}" after ${checks} check(s)`);
 
     // consent not completed -> nothing to download, nothing to pay for
     if (status !== "succeeded") return go("failed");
