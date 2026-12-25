@@ -1261,3 +1261,210 @@ body {
     flex-wrap: wrap;
   }
 }
+
+/* ============= DIGITAL TWIN ============= */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.twin-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.twin-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.body-map {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+}
+
+.body-outline > * {
+  fill: #e8edf4;
+  stroke: #cbd5e1;
+  stroke-width: 2;
+}
+
+/* organ colours: amber = needs attention, teal = in range, light blue = no range, grey dashed = no data.
+   Each also differs in lightness, and "!" / "?" markers repeat the meaning without colour. */
+.organ > ellipse,
+.organ > path {
+  stroke-width: 2;
+  cursor: pointer;
+  transition: filter 0.15s ease, stroke-width 0.15s ease;
+}
+.organ:focus { outline: none; }
+.organ:focus-visible > ellipse,
+.organ:focus-visible > path,
+.organ.is-selected > ellipse,
+.organ.is-selected > path {
+  stroke: #1d4ed8;
+  stroke-width: 3.5;
+  filter: drop-shadow(0 0 4px rgba(37, 99, 235, 0.45));
+}
+.organ.tw-attention > ellipse, .organ.tw-attention > path { fill: #f59e0b; stroke: #b45309; }
+.organ.tw-normal > ellipse, .organ.tw-normal > path { fill: #0d9488; stroke: #0f766e; }
+.organ.tw-unrated > ellipse, .organ.tw-unrated > path { fill: #93c5fd; stroke: #2563eb; }
+.organ.tw-nodata > ellipse, .organ.tw-nodata > path { fill: #f8fafc; stroke: #94a3b8; stroke-dasharray: 4 3; }
+
+.organ-marker circle { fill: #ffffff; stroke: #0f172a; stroke-width: 1.5; }
+.organ-marker text { font: 800 11px/1 system-ui, sans-serif; fill: #0f172a; pointer-events: none; }
+
+.twin-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-700);
+}
+.twin-legend li { display: flex; align-items: center; gap: 8px; }
+
+.legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 2px solid;
+  flex-shrink: 0;
+}
+.legend-swatch.tw-attention, .organ-chip.tw-attention .organ-chip-dot { background: #f59e0b; border-color: #b45309; }
+.legend-swatch.tw-normal, .organ-chip.tw-normal .organ-chip-dot { background: #0d9488; border-color: #0f766e; }
+.legend-swatch.tw-unrated, .organ-chip.tw-unrated .organ-chip-dot { background: #93c5fd; border-color: #2563eb; }
+.legend-swatch.tw-nodata, .organ-chip.tw-nodata .organ-chip-dot { background: #f8fafc; border-color: #94a3b8; border-style: dashed; }
+
+.twin-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+.organ-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.organ-chip {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: center;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink-900);
+}
+.organ-chip:hover { border-color: var(--ink-300); }
+.organ-chip.is-active { border-color: var(--blue-600); box-shadow: 0 0 0 2px var(--blue-100); }
+.organ-chip-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid; grid-row: span 2; }
+.organ-chip-name { font-weight: 700; font-size: 14px; }
+.organ-chip-status { font-size: 12.5px; color: var(--ink-500); }
+
+.organ-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+.organ-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.organ-panel-head h4 { margin: 0; font-size: 17px; }
+.organ-status-text { font-size: 13px; font-weight: 700; color: var(--ink-500); }
+.organ-status-text.tw-attention { color: #b45309; }
+.organ-status-text.tw-normal { color: #0f766e; }
+
+.twin-test {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.twin-test:first-of-type { border-top: none; }
+.twin-test-name { margin: 0; font-weight: 700; font-size: 14.5px; }
+.twin-test-meta { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-500); }
+.twin-test-value { display: flex; align-items: center; gap: 10px; }
+.twin-value { font-weight: 800; font-size: 16px; white-space: nowrap; }
+.twin-value small { font-weight: 600; font-size: 12px; color: var(--ink-500); }
+.twin-test-trend { display: flex; align-items: center; gap: 6px; }
+
+.sparkline { display: block; }
+.spark-band { fill: rgba(13, 148, 136, 0.13); }
+.spark-line { fill: none; stroke: #2563eb; stroke-width: 1.8; stroke-linejoin: round; }
+.spark-dot { fill: #2563eb; }
+.spark-dot.dot-high { fill: var(--red-600); }
+.spark-dot.dot-low { fill: var(--amber-600); }
+.spark-empty { color: var(--ink-300); width: 120px; text-align: center; display: inline-block; }
+.trend-tag { display: inline-flex; color: var(--ink-500); }
+
+.twin-hint { font-size: 13px; color: var(--ink-500); margin: 8px 0 12px; }
+
+.twin-other { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+.twin-other summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--ink-700); }
+
+.derived-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.derived-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.derived-tile.is-missing { background: var(--bg); }
+.derived-name { margin: 0; font-weight: 700; font-size: 14px; color: var(--ink-700); }
+.derived-value { margin: 0; font-size: 30px; font-weight: 800; color: var(--ink-900); }
+.derived-value small { font-size: 13px; font-weight: 600; color: var(--ink-500); }
+.derived-category { margin: 0; font-weight: 700; font-size: 14px; color: var(--blue-700); }
+.derived-inputs, .derived-formula, .derived-note { margin: 0; font-size: 12.5px; color: var(--ink-500); }
+.derived-missing { margin: 0; font-size: 14px; color: var(--ink-700); }
+.derived-tile .btn-sm { align-self: flex-start; }
+.derived-cites { margin: 4px 0 0; padding-left: 16px; font-size: 11.5px; color: var(--ink-500); }
+.derived-cites a { color: var(--ink-500); }
+
+.twin-disclaimer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.measure-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 860px) {
+  .twin-layout { grid-template-columns: 1fr; }
+  .body-map { max-width: 220px; }
+  .twin-test { grid-template-columns: 1fr; gap: 8px; }
+}

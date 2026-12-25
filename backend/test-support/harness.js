@@ -23,6 +23,7 @@ app.use("/api/consent", require("../routes/consentRoutes"));
 app.use("/api/hospitals", require("../routes/hospitalRoutes"));
 app.use("/api/digilocker", require("../routes/digilockerRoutes"));
 app.use("/api/doctorauth", require("../routes/doctorAuthRoutes"));
+app.use("/api/digitaltwin", require("../routes/digitalTwinRoutes"));
 
 const patientToken = (aadhaar) => jwt.sign({ id: "p", aadhaar, role: "patient" }, JWT_SECRET);
 const legacyPatientToken = (aadhaar) => jwt.sign({ id: "p", aadhaar }, JWT_SECRET); // pre-role tokens

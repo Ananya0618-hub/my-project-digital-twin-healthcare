@@ -1,10 +1,9 @@
 const express = require("express");
 const router = express.Router();
-const {
-  getDigitalTwinByPatient
-} = require("../controllers/digitalTwinController");
+const { getDigitalTwin } = require("../controllers/digitalTwinController");
+const { requireAuth, requirePatientAccess, audit, fromParams } = require("../middleware/auth");
 
-// GET digital twin summary by Aadhaar ID
-router.get("/:aadhaar", getDigitalTwinByPatient);
+// GET the digital twin (organ view + derived values) — the patient themselves, or a doctor they've approved
+router.get("/:aadhaar", requireAuth, requirePatientAccess(fromParams), audit("view_record"), getDigitalTwin);
 
 module.exports = router;

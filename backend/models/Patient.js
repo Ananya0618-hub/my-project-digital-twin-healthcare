@@ -20,6 +20,12 @@ const patientSchema = new mongoose.Schema(
     email: { type: String },
     address: { type: String },
     dob: { type: String }, // stored as DD/MM/YYYY string to keep the form simple
+    // Body measurements for the digital twin's derived values (eGFR needs sex; BMI needs height and weight).
+    // Entered by the patient; empty until they add them.
+    sex: { type: String, enum: ["", "female", "male"], default: "" },
+    heightCm: { type: Number, default: null, min: 50, max: 250 },
+    weightKg: { type: Number, default: null, min: 2, max: 400 },
+    measurementsUpdatedAt: { type: Date, default: null },
     digilockerVerified: { type: Boolean, default: false },
     digilockerVerifiedAt: { type: Date, default: null }
   },

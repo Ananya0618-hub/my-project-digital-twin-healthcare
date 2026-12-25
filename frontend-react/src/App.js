@@ -45,8 +45,11 @@ import {
   Copy,
   Bell,
   Clock,
-  KeyRound
+  KeyRound,
+  Activity,
+  Ruler
 } from "lucide-react";
+import DigitalTwin from "./DigitalTwin";
 import "./App.css";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, Tooltip, Legend);
@@ -667,6 +670,12 @@ function App() {
   const [medication, setMedication] = useState("");
   const [treatments, setTreatments] = useState([]);
   const [profile, setProfile] = useState(null);
+  // body measurements form (My Account) — feeds the digital twin's derived values
+  const [measureSex, setMeasureSex] = useState("");
+  const [measureHeight, setMeasureHeight] = useState("");
+  const [measureWeight, setMeasureWeight] = useState("");
+  const [measureMsg, setMeasureMsg] = useState("");
+  const [measureBusy, setMeasureBusy] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -949,6 +958,37 @@ function App() {
       .then((data) => setHospitals(Array.isArray(data) ? data : []))
       .catch(() => setHospitals([]));
   }, []);
+
+  useEffect(() => {
+    if (!profile) return;
+    setMeasureSex(profile.sex || "");
+    setMeasureHeight(profile.heightCm ?? "");
+    setMeasureWeight(profile.weightKg ?? "");
+  }, [profile]);
+
+  const saveMeasurements = async () => {
+    setMeasureBusy(true);
+    setMeasureMsg("");
+    try {
+      const res = await authFetch(`${API}/patients/${aadhaar}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sex: measureSex,
+          heightCm: measureHeight === "" ? null : measureHeight,
+          weightKg: measureWeight === "" ? null : measureWeight
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Couldn't save ❌");
+      setMeasureMsg("Saved ✅");
+      loadProfile();
+    } catch (e) {
+      setMeasureMsg(e.message);
+    } finally {
+      setMeasureBusy(false);
+    }
+  };
 
   const loadConsents = useCallback(() => {
     authFetch(`${API}/consent/mine`)
@@ -2358,6 +2398,12 @@ function App() {
                     <Timeline treatments={foundTreatments} labs={foundLabs} />
                   </div>
 
+                  <DigitalTwin
+                    title="Patient's Digital Twin"
+                    load={() => authFetch(`${API}/digitaltwin/${foundPatient.aadhaar_id}`)}
+                    refreshKey={`${foundPatient.aadhaar_id}|${foundLabs.length}`}
+                  />
+
                   <LabTrends labs={foundLabs} />
 
                   <div className="card">
@@ -2481,6 +2527,7 @@ function App() {
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "twin", label: "Digital Twin", icon: Activity },
     { id: "timeline", label: "Timeline", icon: History },
     { id: "patients", label: "Patients", icon: Users },
     { id: "labs", label: "Lab Reports", icon: TestTube2 },
@@ -2590,6 +2637,15 @@ function App() {
             )}
 
           </>
+        )}
+
+        {/* DIGITAL TWIN */}
+        {activeTab === "twin" && (
+          <DigitalTwin
+            load={() => authFetch(`${API}/digitaltwin/${aadhaar}`)}
+            refreshKey={`${aadhaar}|${labResults.length}|${profile?.measurementsUpdatedAt || ""}`}
+            onAddMeasurements={() => setActiveTab("account")}
+          />
         )}
 
         {/* PATIENTS */}
@@ -2953,6 +3009,45 @@ function App() {
                       <p className="detail-value">{profile.address}</p>
                     </div>
                   </div>
+                )}
+              </div>
+            )}
+
+            {profile && (
+              <div className="card">
+                <h3 className="card-heading">
+                  <Ruler size={17} color="var(--blue-600)" />
+                  Body Measurements
+                </h3>
+                <p className="twin-hint" style={{ marginTop: 0, marginBottom: 14 }}>
+                  Used by the Digital Twin to work out eGFR (needs sex) and BMI (needs height and weight). Optional.
+                </p>
+                <div className="measure-grid">
+                  <div>
+                    <label className="field-label" htmlFor="measure-sex">Sex</label>
+                    <select id="measure-sex" className="input" value={measureSex} onChange={(e) => setMeasureSex(e.target.value)}>
+                      <option value="">Not set</option>
+                      <option value="female">Female</option>
+                      <option value="male">Male</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="measure-height">Height (cm)</label>
+                    <input id="measure-height" className="input" type="number" inputMode="decimal" min="50" max="250" step="0.1"
+                      placeholder="e.g. 162" value={measureHeight} onChange={(e) => setMeasureHeight(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="measure-weight">Weight (kg)</label>
+                    <input id="measure-weight" className="input" type="number" inputMode="decimal" min="2" max="400" step="0.1"
+                      placeholder="e.g. 58" value={measureWeight} onChange={(e) => setMeasureWeight(e.target.value)} />
+                  </div>
+                </div>
+                <button className="btn btn-primary" style={{ marginTop: 16 }} disabled={measureBusy} onClick={saveMeasurements}>
+                  {measureBusy ? "Saving…" : "Save measurements"}
+                </button>
+                {measureMsg && <p className="twin-hint">{measureMsg}</p>}
+                {profile.measurementsUpdatedAt && (
+                  <p className="twin-hint">Last updated {fmtDate(profile.measurementsUpdatedAt)}</p>
                 )}
               </div>
             )}

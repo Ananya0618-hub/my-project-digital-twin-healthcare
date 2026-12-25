@@ -22,6 +22,30 @@ const getPatientById = async (req, res) => {
   }
 };
 
+// Optional body measurements on a profile update. A field that is absent is left alone; null or ""
+// clears it. Anything else must be a sensible value, or the whole update is refused.
+const MEASUREMENT_LIMITS = { heightCm: [50, 250, "Height must be between 50 and 250 cm ❌"], weightKg: [2, 400, "Weight must be between 2 and 400 kg ❌"] };
+
+function readMeasurements(body) {
+  const values = {};
+  if ("sex" in body) {
+    const sex = body.sex === null ? "" : String(body.sex).toLowerCase();
+    if (!["", "female", "male"].includes(sex)) return { error: "Sex must be female or male ❌" };
+    values.sex = sex;
+  }
+  for (const [field, [min, max, message]] of Object.entries(MEASUREMENT_LIMITS)) {
+    if (!(field in body)) continue;
+    if (body[field] === null || body[field] === "") {
+      values[field] = null;
+      continue;
+    }
+    const n = Number(body[field]);
+    if (!Number.isFinite(n) || n < min || n > max) return { error: message };
+    values[field] = Math.round(n * 10) / 10;
+  }
+  return { values };
+}
+
 // ✅ UPDATE PATIENT BY AADHAAR
 const updatePatient = async (req, res) => {
   try {
@@ -31,6 +55,13 @@ const updatePatient = async (req, res) => {
     const patient = await Patient.findOne({ aadhaar_id: aadhaar });
     if (!patient) {
       return res.status(404).json({ message: "Patient not found ❌" });
+    }
+
+    const measurements = readMeasurements(req.body || {});
+    if (measurements.error) return res.status(400).json({ message: measurements.error });
+    if (Object.keys(measurements.values).length) {
+      Object.assign(patient, measurements.values);
+      patient.measurementsUpdatedAt = new Date();
     }
 
     if (name) patient.name = name;
